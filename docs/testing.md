@@ -66,7 +66,7 @@ In lnav, `;SELECT src, msg, count(*) AS n FROM smoke_log GROUP BY src, msg ORDER
 
 **Picking a game.** The game must ask Steam about its DLC. A good candidate has DLC with no depots in its app manifest. Such a game ships the DLC content in the base install, so the license check is the only gate. A game that makes its DLC list from folders on disk never asks Steam, and no unlocker changes it. If you own every DLC, set `override_dlc_status` to `.locked` for one of them. That DLC must then disappear.
 
-**The test record.** The record names the games, and which games the developer owns is private. So the record is in `private/testing.md`, which lives only in the private monorepo (see "Private data" in [developing.md](developing.md)). For each target, it gives the game, the setup, the launch option, and the date of the last run that passed. Update the date when a run passes.
+**The test record.** The record names the games, and which games the developer owns is private. So the record is in `private/testing.md`, which is personal data, not included in this repository. For each target, it gives the game, the setup, the launch option, and the date of the last run that passed. Update the date when a run passes.
 
 ## 🐧 Linux runs
 

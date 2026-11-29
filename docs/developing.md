@@ -1,4 +1,4 @@
-<!-- What belongs here: how to build smoke and how it works inside — its architecture and the runtime constraints that real games revealed. Test commands and test records go in testing.md; short rules that a coding agent must follow on every change go in ../.claude/CLAUDE.md. -->
+<!-- What belongs here: how to build smoke and how it works inside — its architecture and the runtime constraints that real games revealed. Test commands and test records go in testing.md. -->
 
 # Developing smoke
 
@@ -31,15 +31,6 @@ The production targets are **Windows x64** and **Linux x64**. CI builds and test
 Linux builds default to **glibc**, the ABI that games link against. A musl build still compiles, but the library then records `NEEDED: libc.so`, and no glibc game process can load it.
 
 See [testing.md](testing.md) for the unit suite and for tests in a real game.
-
-## 🔒 Private data
-
-Committed files hold no personal data of the developer in the parts that ship publicly. For example, a test uses a made-up Steam ID, not a real one, and the public source and docs name no game that the developer owns. Some data that the tests need is personal all the same: the e2e fixtures act as real games, and the test record names the games of each run. Such data lives in `private/` as plain files:
-
-- `private/e2e.zon`: the real games of the e2e fixtures (`Games` in [e2e/fixtures.zig](../e2e/fixtures.zig)). Without it, the fixtures that act as a real game do not run.
-- `private/testing.md`: the record of runs in real games.
-
-`private/` lives only in the private monorepo. When the monorepo's publish workflow mirrors smoke to the public `acidicoala/smoke` repository, it excludes `private/` and rewrites a fresh, single-commit history, so this data reaches no public repository — neither its files nor its history. Keep real-world test data in `private/`; do not copy it into a file that ships to the mirror.
 
 ## 🧩 How it works
 

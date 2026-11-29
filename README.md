@@ -1,12 +1,10 @@
-<!-- What belongs here: what users need to install, configure, and troubleshoot smoke. Build, architecture, and test content goes in docs/developing.md and docs/testing.md; rules for coding agents go in .claude/CLAUDE.md. -->
+<!-- What belongs here: what users need to install, configure, and troubleshoot smoke. Build, architecture, and test content goes in docs/developing.md and docs/testing.md. -->
 
 # ♨️ smoke
 
 _Legit DLC ownership emulation for Steamworks._
 
 smoke is a Zig reimplementation of [SmokeAPI](https://github.com/acidicoala/SmokeAPI), built on [pouch](https://github.com/acidicoala/pouch) and unit-tested throughout.
-
-> **Status:** proxy mode and hook mode work in a real game on native Linux, in 32-bit and 64-bit builds. The Windows build passes its unit tests and has run in a real game through Proton; a run on native Windows is still pending. No release exists yet, so build smoke from source: see [docs/developing.md](docs/developing.md). The test record is in [docs/testing.md](docs/testing.md).
 
 ## ✨ Features
 

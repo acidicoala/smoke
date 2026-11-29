@@ -216,14 +216,14 @@ pub fn build(b: *std.Build) void {
     }) })).step);
 
     // The e2e client (`e2e/main.zig` and the bundled Steamworks SDK libraries) is dev/integration
-    // tooling that needs a live Steam client and the private game data, so it never ships to the
-    // public mirror. Wire its step only when the runner is present; the fixture table
-    // (`e2e/fixtures.zig`, which the top-level import and the rule test above both need) always ships.
+    // tooling that needs a live Steam client and real game data, so it is not part of every
+    // checkout. Wire its step only when the runner is present; the fixture table
+    // (`e2e/fixtures.zig`, which the top-level import and the rule test above both need) is always present.
     if (hasE2eRunner(b)) addE2e(b, lib, target, optimize);
     addLint(b);
 
     // `zig build setup-hooks` points git at the tracked .githooks directory, so the
-    // pre-commit checks and the private-file hooks run locally.
+    // pre-commit checks run locally.
     const set_hooks_path = b.addSystemCommand(&.{ "git", "config", "core.hooksPath", ".githooks" });
     b.step("setup-hooks", "Enable the git hooks (sets core.hooksPath)").dependOn(&set_hooks_path.step);
 }
@@ -296,9 +296,8 @@ fn addLint(b: *std.Build) void {
     b.step("lint", "Lint src/, tools/, and e2e/ with zlinter").dependOn(&run.step);
 }
 
-/// Whether the e2e client is present in this checkout. It ships in the private monorepo but is
-/// stripped from the public source mirror, where only `e2e/fixtures.zig` remains, so the `e2e` step
-/// is wired only when its entry point is there.
+/// Whether the e2e client is present in this checkout. It is dev-only and may be absent (only
+/// `e2e/fixtures.zig` is always present), so the `e2e` step is wired only when its entry point is there.
 fn hasE2eRunner(b: *std.Build) bool {
     return if (b.root.access(b.graph.io, "e2e/main.zig", .{})) |_| true else |_| false;
 }
@@ -324,8 +323,8 @@ fn addE2e(
     });
     // The client calls older SDKs through the vtable, at the ordinals that smoke uses too.
     exe.root_module.addAnonymousImport("interface_lookup", .{ .root_source_file = b.path("res/interface_lookup.json") });
-    // The real games of some fixtures are private, so `private/e2e.zon` lives only in the
-    // private monorepo and never ships to the public mirror. Without it, those fixtures do not run.
+    // The real games of some fixtures are private data, so `private/e2e.zon` may be absent from
+    // a checkout. Without it, those fixtures do not run.
     const has_games = if (b.root.access(b.graph.io, e2e_games, .{})) |_| true else |_| false;
     const games = if (has_games) b.path(e2e_games) else b.addWriteFiles().add("games.zon", ".{}\n");
     exe.root_module.addAnonymousImport("games", .{ .root_source_file = games });

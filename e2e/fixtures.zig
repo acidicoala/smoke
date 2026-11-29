@@ -7,7 +7,7 @@ const std = @import("std");
 pub const spacewar: u32 = 480;
 
 /// The real games that some fixtures act as. Which games the developer owns is private, so
-/// the build reads them from `private/e2e.zon`, which lives only in the private monorepo.
+/// the build reads them from `private/e2e.zon`, which is not included in this repository.
 /// A fixture whose game is missing does not run. The account needs a license for each game.
 pub const Games = struct {
     many_dlc: ?ManyDlc = null,

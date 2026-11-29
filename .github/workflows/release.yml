@@ -1,9 +1,7 @@
 name: Release
 
 # ─────────────────────────────────────────────────────────────────────────────────────────
-# Runs in the PUBLIC smoke mirror, not in the monorepo. In the monorepo this file sits under
-# smoke/.github/workflows/, a nested path GitHub Actions does not run; once the smoke subtree is
-# published as the mirror it becomes the mirror's active .github/workflows/release.yml.
+# The release workflow for the smoke repository.
 #
 # It is VERSION-GATED and triggered by an ordinary push to master (the publish script pushes the
 # scrubbed snapshot there). The gate reads the release version from build.zig.zon: if a release
