@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Stand smoke in for an installed game's Steamworks library, or put the original back.
+#
+#   ./gametest <game> <proxy|hook|original> [--no-launch]
+#
+# <game> is a Steam AppID (480) or part of the installed name ("spacewar").
+set -euo pipefail
+cd "$(dirname "$0")"
+zig build gametest
+exec ./zig-out/tools/gametest "$@"

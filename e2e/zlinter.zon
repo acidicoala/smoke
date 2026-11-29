@@ -1,0 +1,11 @@
+// Dev tools and the e2e client. Their functions pass the shared context (output, arena,
+// I/O) positionally and return whatever the std calls in them return. Their output and
+// their cleanup are best effort: when stdout or a process kill fails, a tool has nobody
+// to tell. So these rules guard only the shipped library in src/.
+.{
+    .rules = .{
+        .max_positional_args = .{ .severity = .off },
+        .no_inferred_error_unions = .{ .severity = .off },
+        .no_swallow_error = .{ .detect_empty_catch = .off },
+    },
+}

@@ -1,0 +1,33 @@
+.{
+    .name = .smoke,
+    .version = "5.0.1",
+    .fingerprint = 0x4946e97a41269ab7, // Changing this has security and trust implications.
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        // pouch is the foundational library (the KoalaBox replacement); it exposes the
+        // `pouch` module. In the monorepo it is an in-tree path dependency, so there is no
+        // commit pin to keep in step and `zig fetch` never needs to authenticate against a
+        // private repository. When smoke is published to its public mirror, the release
+        // step rewrites this to a commit pin on the public pouch mirror.
+        .pouch = .{
+            .url = "git+https://github.com/acidicoala/pouch.git#0806c99fab3139708cb7b8423dc2345cc33e1eda",
+            .hash = "pouch-0.0.0-gN0O6l53BQBHx63B8sGO20rvsdKcql7esUeLxPb8I-E-",
+        },
+        // Public-mirror escape hatch: `-Ddev-pouch` builds against a sibling `../pouch`
+        // checkout. In-tree this resolves to the same place as the default; it matters for
+        // the public mirror, where the default is a commit pin. Lazy, so a plain build of
+        // the mirror never looks for a sibling that is not there.
+        .pouch_dev = .{ .path = "../pouch", .lazy = true },
+        // zlinter drives `zig build lint`; the pin is the tip of its branch for this Zig.
+        .zlinter = .{
+            .url = "git+https://github.com/KurtWagner/zlinter?ref=0.17.x#5dd1a1d280ab6617b63a1b639d7ad8cfafe76551",
+            .hash = "zlinter-0.0.1-OjQ08c5qFgD4dP3mhGRiuMG3-UbZv2-hZS08VuExt0RJ",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "res",
+    },
+}

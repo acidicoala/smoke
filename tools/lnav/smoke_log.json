@@ -1,0 +1,66 @@
+{
+    "$schema": "https://lnav.org/schemas/format-v1.schema.json",
+    "smoke_log": {
+        "title": "smoke proxy log",
+        "description": "JSONL written by the smoke Steamworks proxy next to the installed library (smoke.log.jsonl).",
+        "json": true,
+        "file-pattern": "smoke\\.log\\.jsonl$",
+        "timestamp-field": "ts",
+        "level-field": "level",
+        "level": {
+            "error": "error",
+            "warning": "warn",
+            "info": "info",
+            "debug": "debug"
+        },
+        "line-format": [
+            {
+                "field": "__timestamp__",
+                "timestamp-format": "%H:%M:%S.%L"
+            },
+            "  ",
+            {
+                "field": "level",
+                "min-width": 5,
+                "max-width": 5,
+                "overflow": "truncate"
+            },
+            "  ",
+            {
+                "field": "src",
+                "min-width": 22,
+                "max-width": 22,
+                "overflow": "truncate"
+            },
+            "  ",
+            {
+                "field": "msg"
+            }
+        ],
+        "value": {
+            "src": {
+                "kind": "string",
+                "identifier": true,
+                "description": "Source file and line that emitted the record"
+            },
+            "tid": {
+                "kind": "integer",
+                "identifier": true,
+                "description": "Thread id; a runaway callback shows as thousands of records sharing one",
+                "hidden": true
+            },
+            "msg": {
+                "kind": "string",
+                "description": "Human-readable message"
+            }
+        },
+        "sample": [
+            {
+                "line": "{\"ts\":\"2026-08-30T21:15:02.114Z\",\"level\":\"info\",\"src\":\"proxy_exports.zig:84\",\"tid\":144024,\"msg\":\"proxy exports: resolved 992/1047\"}"
+            },
+            {
+                "line": "{\"ts\":\"2026-08-30T21:15:04.886Z\",\"level\":\"info\",\"src\":\"interfaces.zig:182\",\"tid\":144024,\"msg\":\"hooked ISteamApps_BIsDlcInstalled @ ordinal 7\"}"
+            }
+        ]
+    }
+}

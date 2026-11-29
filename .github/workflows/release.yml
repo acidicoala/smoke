@@ -1,0 +1,242 @@
+name: Release
+
+# ─────────────────────────────────────────────────────────────────────────────────────────
+# Runs in the PUBLIC smoke mirror, not in the monorepo. In the monorepo this file sits under
+# smoke/.github/workflows/, a nested path GitHub Actions does not run; once the smoke subtree is
+# published as the mirror it becomes the mirror's active .github/workflows/release.yml.
+#
+# It is VERSION-GATED and triggered by an ordinary push to master (the publish script pushes the
+# scrubbed snapshot there). The gate reads the release version from build.zig.zon: if a release
+# for that version already exists, the push was a plain sync and nothing happens; if it is new,
+# the job runs the tests, builds the shipping libraries in the shared pinned container, attests
+# their provenance, creates the GitHub Release, and tags LAST — only after everything succeeds.
+#
+# Tagging last kills the delete-and-retag dance: a failed build leaves no tag and no release, so a
+# fixed re-publish (or a manual re-run) just works. Bumping the zon version and running the publish
+# script IS the release action; there is nothing to click. workflow_dispatch stays as an optional
+# manual re-run entry and goes through the same gate.
+#
+# The build runs HERE, so the provenance binds to this repository and anyone verifies a downloaded
+# asset with:  gh attestation verify <file> --repo acidicoala/smoke
+# ─────────────────────────────────────────────────────────────────────────────────────────
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: write      # create the release and the tag, upload assets
+  id-token: write      # OIDC token that signs the provenance attestation
+  attestations: write  # record the attestation on this repository
+  packages: read       # pull the shared build image from GHCR
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # ───────────────────────────────────────────────────────────────────────────────────────
+  # The version gate. Read the release version from build.zig.zon and decide whether this push
+  # is a new release. A release is "already done" when a GitHub Release for its tag exists; the
+  # tag alone is not the signal, because the release job tags last, so a half-finished run that
+  # failed before tagging must still be retryable.
+  # ───────────────────────────────────────────────────────────────────────────────────────
+  gate:
+    name: 🚦 Version gate
+    runs-on: ubuntu-26.04
+    outputs:
+      release: ${{ steps.gate.outputs.release }}
+      version: ${{ steps.gate.outputs.version }}
+      image: ${{ steps.gate.outputs.image }}
+      matrix: ${{ steps.gate.outputs.matrix }}
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v7
+
+      - name: 🚦 Decide
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # The release version and the Zig pin are both owned by build.zig.zon; read them there so
+          # there is no second place to keep in step. The image tag tracks the Zig pin; pin it to
+          # the published digest (from the pouch mirror's image workflow summary) for hardening.
+          version="$(sed -nE 's/^[[:space:]]*\.version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' build.zig.zon | head -1)"
+          zig="$(sed -nE 's/^[[:space:]]*\.minimum_zig_version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' build.zig.zon | head -1)"
+          [ -n "$version" ] || { echo "::error::no .version in build.zig.zon"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/acidicoala/zig-build:${zig}" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(jq -c '{include: .}' build-matrix.json)" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "release=no" >> "$GITHUB_OUTPUT"
+            echo "v$version already released — this push was a sync, nothing to do."
+          else
+            echo "release=yes" >> "$GITHUB_OUTPUT"
+            echo "v$version has no release yet — proceeding."
+          fi
+
+  # ───────────────────────────────────────────────────────────────────────────────────────
+  # The release gate: build and run the unit tests across the full target matrix (the four
+  # shipping targets natively, plus the Windows x64 suite under Wine) before anything ships. The
+  # release job `needs` this, so a failure on any target blocks the release and no broken source
+  # is ever released. The matrix comes from build-matrix.json, the same file the release build
+  # reads, so the two target lists cannot drift.
+  # ───────────────────────────────────────────────────────────────────────────────────────
+  test:
+    name: 🧪 ${{ matrix.name }}
+    needs: gate
+    if: needs.gate.outputs.release == 'yes'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.gate.outputs.matrix) }}
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v7
+
+      - name: ⚡ Setup Zig
+        uses: mlugg/setup-zig@v2
+
+      - name: 📦 32-bit glibc runtime
+        if: matrix.target == 'x86-linux-gnu'
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y libc6:i386
+
+      - name: 🍷 Install Wine
+        if: matrix.wine
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y wine
+
+      - name: 🧪 Build & test
+        run: zig build -j8 test -Dtarget=${{ matrix.target }} ${{ matrix.wine && '-fwine' || '' }} --summary all
+
+  # ───────────────────────────────────────────────────────────────────────────────────────
+  # Build the shipping libraries in the shared pinned container, attest their provenance, create
+  # the GitHub Release, and tag LAST. The build runs with `docker run <image> <build-script>`:
+  # only `zig build` runs inside the container (the base has no Node.js); the host runner does the
+  # checkout, attestation, and release. This is the same image, invoked the same way, as the local
+  # release build, so a release reproduces byte-for-byte.
+  # ───────────────────────────────────────────────────────────────────────────────────────
+  release:
+    name: 🚀 Build, attest & release
+    needs: [gate, test]
+    if: needs.gate.outputs.release == 'yes'
+    runs-on: ubuntu-26.04
+    env:
+      VERSION: ${{ needs.gate.outputs.version }}
+      IMAGE: ${{ needs.gate.outputs.image }}
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v7
+
+      - name: 🔑 Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Build each shipping target inside the pinned image. The source is mounted read-only and
+      # copied to a writable neutral path (/work) because the dependency machinery writes an unpack
+      # dir into the tree; outputs land in the writable /out mount. SOURCE_DATE_EPOCH is the commit
+      # time, so a rebuild of the same commit stays byte-identical. The container writes as root, so
+      # chown the outputs back afterward.
+      - name: 🏗️ Build the shipping libraries (pinned container)
+        run: |
+          set -euo pipefail
+          rm -rf pkg out; mkdir -p pkg out
+          epoch="$(git log -1 --format=%ct)"
+          docker pull "$IMAGE"
+          while read -r target suffix; do
+            [ -n "$target" ] || continue
+            echo "::group::build $target"
+            docker run --rm \
+              -v "$PWD:/src:ro" \
+              -v "$PWD/out:/out" \
+              -e SOURCE_DATE_EPOCH="$epoch" \
+              "$IMAGE" \
+              sh -euc "cp -a /src /work && cd /work && zig build -Doptimize=ReleaseFast -Dstrip=true -Dtarget=$target -p /out/$target"
+            echo "::endgroup::"
+          done < <(jq -r '.[] | select(.ship) | "\(.target) \(.suffix)"' build-matrix.json)
+          sudo chown -R "$(id -u):$(id -g)" out
+
+          # Windows import libraries (*.lib) are a link-time byproduct, not a shipped asset; drop
+          # them. Collect each built .so / .dll into pkg/ under its own install name (no target
+          # suffix): smoke64.dll, smoke32.dll, libsmoke64.so, libsmoke32.so — the names the README
+          # tells users to deploy. Each target yields a distinct name, so there is no collision.
+          find out -type f -name '*.lib' -delete
+          while read -r target suffix; do
+            [ -n "$target" ] || continue
+            found=0
+            while IFS= read -r -d '' f; do
+              cp "$f" "pkg/$(basename "$f")"
+              found=1
+            done < <(find "out/$target" -type f \( -name '*.so' -o -name '*.dll' \) -print0)
+            [ "$found" = 1 ] || { echo "::error::no proxy library produced for $target"; exit 1; }
+          done < <(jq -r '.[] | select(.ship) | "\(.target) \(.suffix)"' build-matrix.json)
+          echo "built libraries:"; ls -l pkg
+
+      # Confirm the strip actually ran: a correctly stripped ELF carries no .debug_* sections. The
+      # container passes -Dstrip=true; this is the gate that it took effect before anything ships.
+      - name: 🔎 Verify the libraries are stripped
+        run: |
+          set -euo pipefail
+          status=0
+          for f in pkg/*.so; do
+            [ -e "$f" ] || continue
+            if readelf -SW "$f" | grep -qiE '\.debug_'; then
+              echo "::error::UNSTRIPPED: .debug_* sections present in $f"; status=1
+            fi
+          done
+          [ "$status" = 0 ] && echo "clean: no .debug_* sections in the shipped ELF libraries"
+          exit "$status"
+
+      # Stage the example config and the README beside the libraries, then pack everything into one
+      # archive — the single release asset, as the C++ SmokeAPI shipped. The zip is reproducible:
+      # entries sorted, every member stamped with the commit epoch (TZ=UTC), extra fields dropped
+      # (-X), so a rebuild of this commit is byte-identical and its attestation stays verifiable.
+      - name: 📦 Assemble the release archive
+        run: |
+          set -euo pipefail
+          epoch="$(git log -1 --format=%ct)"
+          cp smoke.config.zon pkg/
+          cp res/release-README.txt pkg/README.txt
+          find pkg -type f -exec touch -d "@$epoch" {} +
+          ( cd pkg && TZ=UTC find . -type f | sed 's|^\./||' | LC_ALL=C sort | zip -X -q "../smoke-v$VERSION.zip" -@ )
+          echo "archive contents:"; unzip -l "smoke-v$VERSION.zip"
+
+      - name: 🔏 Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: smoke-v${{ env.VERSION }}.zip
+
+      # Create the release and the tag together, as the final step: the tag exists only once the
+      # build, attestation, and asset upload have all succeeded. The single asset is the archive; the
+      # source commit is omitted from the notes because the release page already shows the tag's commit.
+      - name: 📝 Create the release (tags last)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          notes="$(cat <<EOF
+          Built by [this workflow run](${run_url}).
+
+          A single archive, \`smoke-v$VERSION.zip\`, with the Windows and Linux libraries, an example \`smoke.config.zon\`, and a README. It carries a signed build-provenance attestation; verify it with:
+
+          \`\`\`sh
+          gh attestation verify smoke-v$VERSION.zip --repo ${{ github.repository }}
+          \`\`\`
+          EOF
+          )"
+          gh release create "v$VERSION" "smoke-v$VERSION.zip" \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "v$VERSION" \
+            --notes "$notes"
